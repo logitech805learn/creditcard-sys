@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>會員頁面</title>
+    <style>
+        .main-layout {
+            display: flex;
+            gap: 28px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            margin-top: 16px;
+        }
+        .card-section {
+            flex: 0 0 360px;
+            max-width: 100%;
+        }
+        .card-list {
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .card-item {
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            padding: 12px 16px;
+            cursor: pointer;
+        }
+        .card-item.active {
+            border-color: #2563eb;
+            background-color: #eff6ff;
+        }
+        .card-item div {
+            margin: 4px 0;
+        }
+        .tx-section {
+            flex: 1 1 520px;
+            max-width: 720px;
+        }
+        .apply-section {
+            margin-top: 16px;
+            padding: 12px 16px;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            max-width: 420px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+    <h3>會員頁面</h3>
+    <div id="welcome"></div>
+    <button type="button" onclick="signout()">登出</button>
+
+    <!-- 1. 會員端簡易申請卡片區塊（放在登出按鈕與左右雙欄之間） -->
+    <div class="apply-section">
+        <h4 style="margin-top: 0;">申請新卡片</h4>
+        <label for="apply-card-type">選擇卡別：</label>
+        <select id="apply-card-type">
+            <option value="VISA">VISA</option>
+            <option value="MASTER">MASTER</option>
+            <option value="JCB">JCB</option>
+        </select>
+        <button type="button" onclick="applyCard()">送出申請</button>
+        <div id="apply-msg" style="margin-top: 8px;"></div>
+    </div>
+
+    <div class="main-layout">
+        <div class="card-section">
+            <h4>我的卡片（點擊卡號可查看交易明細）</h4>
+            <div id="card-list" class="card-list">載入中...</div>
+        </div>
+
+        <div class="tx-section">
+            <h4 id="tx-title">交易明細</h4>
+            <div id="tx-content">尚未選擇卡片</div>
+        </div>
+    </div>
+
+    <script>
+        function formatDateOnly(dateTimeStr) {
+            if (!dateTimeStr) {
+                return "";
+            }
+            if (typeof dateTimeStr === "string") {
+                const match = dateTimeStr.match(/^(\d{4}-\d{2}-\d{2})/);
+                if (match) {
+                    return match[1];
+                }
+            }
+            const d = new Date(dateTimeStr);
+            if (Number.isNaN(d.getTime())) {
+                return String(dateTimeStr);
+            }
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, "0");
+            const dd = String(d.getDate()).padStart(2, "0");
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        async function loadTransactions(cardId, cardNumber, clickedEl) {
+            document.querySelectorAll(".card-item").forEach((el) => el.classList.remove("active"));
+            if (clickedEl) {
+                clickedEl.classList.add("active");
+            }
+
+            const titleEl = document.querySelector("#tx-title");
+            const contentEl = document.querySelector("#tx-content");
+            titleEl.textContent = `交易明細（卡號：${cardNumber}）`;
+            contentEl.textContent = "載入交易紀錄中...";
+
+            try {
+                const response = await fetch(`/member/cards/${cardId}/transactions`);
+                const result = await response.json();
+
+                if (!result.ok) {
+                    contentEl.textContent = result.message || "無法取得交易紀錄";
+                    return;
+                }
+
+                const list = result.transactions || [];
+                if (list.length === 0) {
+                    contentEl.textContent = "此卡片目前沒有交易紀錄";
+                    return;
+                }
+
+                let rowsHtml = list.map((tx) => {
+                    const rawTime = tx.transactionTime ?? tx.transcationTime;
+                    return `
+                        <tr>
+                            <td>${formatDateOnly(rawTime)}</td>
+                            <td>${tx.store}</td>
+                            <td>${tx.transState ?? ""}</td>
+                            <td>${tx.amount}</td>
+                        </tr>
+                    `;
+                }).join("");
+
+                contentEl.innerHTML = `
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>交易時間</th>
+                                <th>商店名稱</th>
+                                <th>交易狀態</th>
+                                <th>金額</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                `;
+            } catch (err) {
+                contentEl.textContent = "讀取交易紀錄時發生錯誤";
+            }
+        }
+
+        async function loadCards() {
+            const cardListEl = document.querySelector("#card-list");
+            try {
+                const response = await fetch("/member/cards");
+                const result = await response.json();
+
+                if (!result.ok) {
+                    cardListEl.textContent = result.message || "無法取得卡片資訊";
+                    return;
+                }
+
+                const cards = result.cards || [];
+                if (cards.length === 0) {
+                    cardListEl.textContent = "目前尚無卡片資料";
+                    return;
+                }
+
+                cardListEl.innerHTML = "";
+                cards.forEach((card) => {
+                    const item = document.createElement("div");
+                    item.className = "card-item";
+                    item.innerHTML = `
+                        <div><strong>卡號：</strong>${card.cardNumber}</div>
+                        <div><strong>卡別：</strong>${card.cardType}</div>
+                        <div><strong>有效期限：</strong>${card.expiryDate}</div>
+                    `;
+                    item.addEventListener("click", () => {
+                        loadTransactions(card.id, card.cardNumber, item);
+                    });
+                    cardListEl.appendChild(item);
+                });
+            } catch (err) {
+                cardListEl.textContent = "讀取卡片資料時發生錯誤";
+            }
+        }
+
+        async function applyCard() {
+            const cardType = document.querySelector("#apply-card-type").value;
+            const msgEl = document.querySelector("#apply-msg");
+            try {
+                const params = new URLSearchParams({ cardType });
+                const response = await fetch("/member/card-applications", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: params.toString()
+                });
+                const result = await response.json();
+                msgEl.textContent = result.message || (result.ok ? "申請已送出" : "申請失敗");
+            } catch (err) {
+                msgEl.textContent = "送出申請時發生錯誤";
+            }
+        }
+
+        async function check() {
+            let response = await fetch("/member/auth");
+            let result = await response.json();
+            if (result.ok) {
+                document.querySelector("#welcome").textContent = "歡迎光臨 " + result.name;
+                await loadCards();
+            } else {
+                window.location = "/";
+            }
+        }
+
+        async function signout() {
+            let response = await fetch("/member/logout", {
+                method: "DELETE"
+            });
+            let result = await response.json();
+            if (result.ok) {
+                alert("已登出");
+                window.location = "/";
+            } else {
+                alert("登出失敗");
+            }
+        }
+
+        check();
+    </script>
+</body>
+</html>

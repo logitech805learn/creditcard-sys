@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ERM 系統使用者登入</title>
+</head>
+<body>
+    <h3>ERM 系統使用者登入</h3>
+    <form onsubmit="adminSignin(this); return false;">
+        帳號信箱：<input type="text" name="useremail" required />
+        密碼：<input type="password" name="password" required />
+        <button type="submit">登入</button>
+    </form>
+    <div id="message"></div>
+
+    <script>
+        async function adminSignin(form) {
+            const msgEl = document.querySelector("#message");
+            msgEl.textContent = "";
+
+            try {
+                const response = await fetch("/api/admin/login", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        useremail: form.useremail.value,
+                        password: form.password.value
+                    })
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    window.location.href = "/admin.html"; // 登入成功，跳轉至 ERM 系統管理頁面
+                } else {
+                    msgEl.textContent = "登入失敗：請確認帳號、密碼或帳號狀態是否為 ACTIVE。";
+                }
+            } catch (error) {
+                msgEl.textContent = "連線發生錯誤，請稍後再試。";
+            }
+        }
+    </script>
+</body>
+</html>

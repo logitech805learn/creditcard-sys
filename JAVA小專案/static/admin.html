@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ERM 系統使用者頁面</title>
+    <style>
+        .toolbar {
+            margin-top: 12px;
+            display: flex;
+            gap: 10px;
+        }
+        .section {
+            margin-top: 24px;
+            max-width: 1040px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+            white-space: nowrap;
+        }
+        #status-msg {
+            margin-top: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h3>ERM 系統使用者頁面</h3>
+    <div id="welcome"></div>
+
+    <div class="toolbar">
+        <button type="button" onclick="loadApplications()">重新整理申請清單</button>
+        <button type="button" onclick="signout()">登出</button>
+    </div>
+
+    <div id="status-msg"></div>
+
+    <div class="section">
+        <h4>待審核卡片申請清單</h4>
+        <div id="apply-content">載入中...</div>
+    </div>
+
+    <script>
+        function setStatus(text) {
+            document.querySelector("#status-msg").textContent = text || "";
+        }
+
+        function goMaintain(encodedApp) {
+            const app = JSON.parse(decodeURIComponent(encodedApp));
+            const member = app.member || {};
+            const memberId = app.memberId ?? member.id ?? "";
+            const name = app.memberName ?? member.name ?? "";
+            const email = app.memberEmail ?? member.email ?? "";
+            const cardType = app.cardType ?? "";
+            const creditLimit = app.creditLimit ?? "";
+            const expiryDate = app.expiryDate ?? "";
+
+            const params = new URLSearchParams({
+                applicationId: app.id ?? "",
+                memberId: memberId,
+                name: name,
+                email: email,
+                cardType: cardType,
+                creditLimit: creditLimit,
+                expiryDate: expiryDate
+            });
+
+            window.location = "/admin-card-create.html?" + params.toString();
+        }
+
+        async function deleteApplication(applicationId) {
+            if (!confirm(`確定要刪除申請單 #${applicationId} 嗎？`)) {
+                return;
+            }
+
+            setStatus(`正在刪除申請單 #${applicationId}...`);
+
+            try {
+                const response = await fetch(`/api/admin/card-applications/${applicationId}`, {
+                    method: "DELETE"
+                });
+                const result = await response.json();
+
+                if (!result.ok) {
+                    setStatus(result.message || "刪除失敗");
+                    return;
+                }
+
+                setStatus(result.message || `已刪除申請單 #${applicationId}`);
+                await loadApplications();
+            } catch (err) {
+                setStatus("刪除申請單時發生錯誤");
+            }
+        }
+
+        async function loadApplications() {
+            const container = document.querySelector("#apply-content");
+            container.textContent = "載入申請資料中...";
+
+            try {
+                const response = await fetch("/api/admin/card-applications");
+                const result = await response.json();
+
+                if (!result.ok) {
+                    container.textContent = result.message || "無法取得申請資料";
+                    return;
+                }
+
+                const list = result.applications || [];
+                if (list.length === 0) {
+                    container.textContent = "目前沒有待審核（PENDING）的申請單";
+                    return;
+                }
+
+                const rowsHtml = list.map((app) => {
+                    const member = app.member || {};
+                    const name = app.memberName ?? member.name ?? "";
+                    const email = app.memberEmail ?? member.email ?? "";
+                    const cardType = app.cardType ?? "";
+                    const applyStatus = app.applyStatus ?? "";
+                    const createdAt = app.createdAt ?? "";
+                    const creditLimit = app.creditLimit ?? "";
+                    const expiryDate = app.expiryDate ?? "";
+                    const safePayload = encodeURIComponent(JSON.stringify(app));
+
+                    return `
+                        <tr>
+                            <td>${name}</td>
+                            <td>${email}</td>
+                            <td>${cardType}</td>
+                            <td>${applyStatus}</td>
+                            <td>${createdAt}</td>
+                            <td>${creditLimit}</td>
+                            <td>${expiryDate}</td>
+                            <td>
+                                <button type="button" onclick="goMaintain('${safePayload}')">維護</button>
+                                <button type="button" onclick="deleteApplication(${app.id})">刪除</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join("");
+
+                container.innerHTML = `
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>name</th>
+                                <th>email</th>
+                                <th>申請卡別</th>
+                                <th>狀態</th>
+                                <th>申請時間</th>
+                                <th>信用額度</th>
+                                <th>有效期限</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                `;
+            } catch (err) {
+                container.textContent = "讀取申請資料時發生錯誤";
+            }
+        }
+
+        async function check() {
+            let response = await fetch("/api/admin/login");
+            let result = await response.json();
+            if (result.ok) {
+                document.querySelector("#welcome").textContent = "歡迎使用本系統 " + result.email;
+                await loadApplications();
+            } else {
+                window.location = "/admin-login.html";
+            }
+        }
+
+        async function signout() {
+            let response = await fetch("/api/admin/login", {
+                method: "DELETE"
+            });
+            let result = await response.json();
+            if (result.ok) {
+                alert("已登出");
+                window.location = "/admin-login.html";
+            } else {
+                alert("登出失敗");
+            }
+        }
+
+        check();
+    </script>
+</body>
+</html>

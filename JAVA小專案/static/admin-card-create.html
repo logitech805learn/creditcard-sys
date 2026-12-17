@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>維護與新增會員卡片資料</title>
+    <style>
+        .form-box {
+            max-width: 520px;
+            margin-top: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .form-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .inline-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        input, select {
+            padding: 6px 8px;
+        }
+        #msg {
+            margin-top: 12px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h3>維護與新增會員卡片資料</h3>
+    <button type="button" onclick="backToAdmin()">返回管理員首頁</button>
+
+    <form id="card-create-form" class="form-box" onsubmit="submitCreateCard(event)">
+        <div class="form-row">
+            <label for="application-id">申請單號 *</label>
+            <input type="text" id="application-id" name="applicationId" autocomplete="off" readonly required>
+        </div>
+
+        <div class="form-row">
+            <label for="member-name">name（會員姓名） *</label>
+            <input type="text" id="member-name" name="name" autocomplete="name" readonly required>
+        </div>
+
+        <div class="form-row">
+            <label for="member-email">email（會員信箱） *</label>
+            <input type="email" id="member-email" name="email" autocomplete="email" readonly required>
+        </div>
+
+        <div class="form-row">
+            <label for="id-tw">ID_TW（身分證字號維護） *</label>
+            <input type="text" id="id-tw" name="idTw" autocomplete="off" maxlength="20" placeholder="請輸入身分證字號" required>
+        </div>
+
+        <div class="form-row">
+            <label for="card-type">申請卡別 *</label>
+            <select id="card-type" name="cardType" autocomplete="off" required>
+                <option value="">請選擇卡別</option>
+                <option value="VISA">VISA</option>
+                <option value="MASTER">MASTER</option>
+                <option value="JCB">JCB</option>
+            </select>
+        </div>
+
+        <div class="form-row">
+            <label for="card-number">卡號 *</label>
+            <div class="inline-group">
+                <input type="text" id="card-number" name="cardNumber" autocomplete="off" placeholder="點擊右側產生卡號" readonly required style="flex: 1;">
+                <button type="button" onclick="getCardNumber()">產生卡號</button>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <label for="credit-limit">信用額度 *</label>
+            <input type="number" id="credit-limit" name="creditLimit" autocomplete="off" value="80000" step="1000" min="1000" required>
+        </div>
+
+        <div class="form-row">
+            <label for="expiry-date">有效期限 *</label>
+            <input type="text" id="expiry-date" name="expiryDate" autocomplete="off" value="12/31" placeholder="MM/YY" required>
+        </div>
+
+        <div class="inline-group">
+            <button type="submit">確認核准並建卡</button>
+        </div>
+    </form>
+
+    <div id="msg"></div>
+
+    <script>
+        function backToAdmin() {
+            window.location = "/admin.html";
+        }
+
+        function setMsg(text) {
+            document.querySelector("#msg").textContent = text || "";
+        }
+
+        function initFromQuery() {
+            const params = new URLSearchParams(window.location.search);
+            const applicationId = params.get("applicationId") || "";
+            const name = params.get("name") || "";
+            const email = params.get("email") || "";
+            const cardType = (params.get("cardType") || "VISA").toUpperCase();
+            const creditLimit = params.get("creditLimit") || "";
+            const expiryDate = params.get("expiryDate") || "";
+
+            document.querySelector("#application-id").value = applicationId;
+            document.querySelector("#member-name").value = name;
+            document.querySelector("#member-email").value = email;
+
+            const cardTypeSelect = document.querySelector("#card-type");
+            if ([...cardTypeSelect.options].some((opt) => opt.value === cardType)) {
+                cardTypeSelect.value = cardType;
+            }
+            if (creditLimit) {
+                document.querySelector("#credit-limit").value = creditLimit;
+            }
+            if (expiryDate) {
+                document.querySelector("#expiry-date").value = expiryDate;
+            }
+        }
+
+        async function getCardNumber() {
+            setMsg("正在產生卡號...");
+            try {
+                const response = await fetch("/api/admin/get-cardnumber");
+                const result = await response.json();
+
+                if (!result.ok || !result.cardNumber) {
+                    setMsg(result.message || "產生卡號失敗");
+                    return;
+                }
+
+                document.querySelector("#card-number").value = result.cardNumber;
+                setMsg("");
+            } catch (err) {
+                setMsg("呼叫產生卡號 API 時發生錯誤");
+            }
+        }
+
+        async function submitCreateCard(event) {
+            event.preventDefault();
+
+            const applicationId = document.querySelector("#application-id").value.trim();
+            const name = document.querySelector("#member-name").value.trim();
+            const email = document.querySelector("#member-email").value.trim();
+            const idTw = document.querySelector("#id-tw").value.trim();
+            const cardType = document.querySelector("#card-type").value.trim();
+            const cardNumber = document.querySelector("#card-number").value.trim();
+            const creditLimit = document.querySelector("#credit-limit").value.trim();
+            const expiryDate = document.querySelector("#expiry-date").value.trim();
+
+            if (!applicationId || !name || !email || !idTw || !cardType || !cardNumber || !creditLimit || !expiryDate) {
+                setMsg("所有欄位皆為必填，請填寫完整並先產生卡號");
+                return;
+            }
+
+            if (Number(creditLimit) <= 0) {
+                setMsg("信用額度必須大於 0");
+                return;
+            }
+
+            try {
+                const params = new URLSearchParams({
+                    applicationId: applicationId,
+                    idTw: idTw,
+                    cardType: cardType,
+                    cardNumber: cardNumber,
+                    creditLimit: creditLimit,
+                    expiryDate: expiryDate
+                });
+                const response = await fetch(`/api/admin/card-applications/${applicationId}/approve`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: params.toString()
+                });
+                const result = await response.json();
+
+                if (!result.ok) {
+                    setMsg(result.message || "建卡失敗");
+                    return;
+                }
+
+                setMsg("核准成功並已建立卡片，即將返回清單...");
+                setTimeout(() => {
+                    window.location = "/admin.html";
+                }, 800);
+            } catch (err) {
+                setMsg("送出建卡資料時發生錯誤");
+            }
+        }
+
+        async function checkAdmin() {
+            const response = await fetch("/api/admin/login");
+            const result = await response.json();
+            if (!result.ok) {
+                window.location = "/admin-login.html";
+                return;
+            }
+            initFromQuery();
+        }
+
+        checkAdmin();
+    </script>
+</body>
+</html>
